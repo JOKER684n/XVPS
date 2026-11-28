@@ -1,52 +1,136 @@
 FROM --platform=linux/amd64 ubuntu:22.04
 
 ENV DEBIAN_FRONTEND=noninteractive
-ENV TZ=Africa/Cairo
-ENV LANG=C.UTF-8
-ENV LC_ALL=C.UTF-8
-ENV NODE_ENV=production
-ENV PORT=3000
-ENV DB_PATH=/home/song/song-host-data/song-host.sqlite
+ENV TZ=UTC
+ENV SSH_USER=SONG
+ENV SSH_PASSWORD=SONGMD@2016
 
-RUN apt update -y && apt install -y software-properties-common curl ca-certificates gnupg && \
-    add-apt-repository ppa:deadsnakes/ppa -y && \
-    curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && \
-    apt update -y && apt install -y \
-    openssh-server sudo vim nano net-tools iputils-ping wget git tzdata ffmpeg \
-    python3.11 python3.11-dev python3.11-venv python3.11-distutils \
-    build-essential procps htop tmux screen unzip zip nodejs \
+# =====================================
+# SYSTEM UPDATE & BASIC TOOLS
+# =====================================
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    software-properties-common \
+    ca-certificates \
+    curl \
+    wget \
+    git \
+    vim \
+    nano \
+    sudo \
+    net-tools \
+    iproute2 \
+    iputils-ping \
+    dnsutils \
+    unzip \
+    zip \
+    tar \
+    xz-utils \
+    tzdata \
+    ffmpeg \
+    openssh-server \
+    build-essential \
+    pkg-config \
+    libffi-dev \
+    libssl-dev \
+    && add-apt-repository ppa:deadsnakes/ppa -y \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends \
+    python3.11 \
+    python3.11-dev \
+    python3.11-distutils \
     && rm -rf /var/lib/apt/lists/*
 
-RUN update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.11 1 && \
-    update-alternatives --install /usr/bin/python python /usr/bin/python3.11 1
+# =====================================
+# PYTHON 3.11
+# =====================================
 
-RUN curl -sS https://bootstrap.pypa.io/get-pip.py | python3.11 && \
-    python3.11 -m pip install --upgrade pip setuptools wheel
+RUN curl -fsSL https://bootstrap.pypa.io/get-pip.py | python3.11 \
+    && python3.11 -m pip install --no-cache-dir --upgrade \
+    pip setuptools wheel
+
+# =====================================
+# NODE.JS 22
+# =====================================
+
+RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+    && apt-get install -y nodejs \
+    && npm install -g npm@latest \
+    && npm cache clean --force
+
+# =====================================
+# PYTHON PACKAGES
+# =====================================
 
 RUN python3.11 -m pip install --no-cache-dir \
-    mtranslate google-genai requests g4f mutagen tgcalls==3.0.0.dev6 \
-    py-tgcalls~=2.2.11 telethon aiosqlite aiocron emoji pytz gtts qrcode \
-    Telegram aiohttp fake_useragent user_agent hijri_converter gpytranslate watchdog
+    requests \
+    aiohttp \
+    aiosqlite \
+    aiocron \
+    telethon \
+    mutagen \
+    emoji \
+    pytz \
+    gtts \
+    qrcode \
+    fake_useragent \
+    user_agent \
+    hijri_converter \
+    gpytranslate \
+    watchdog \
+    google-genai \
+    mtranslate \
+    g4f
 
-RUN useradd -m -s /bin/bash -G sudo song && \
-    passwd -l song && \
-    echo "song ALL=(ALL) NOPASSWD:ALL" >> /etc/sudoers && \
-    mkdir -p /var/run/sshd /home/song/.ssh /data && \
-    chmod 700 /home/song/.ssh && chown -R song:song /home/song/.ssh && \
-    sed -i 's/#Port 22/Port 22/' /etc/ssh/sshd_config && \
-    sed -i 's/#PermitRootLogin prohibit-password/PermitRootLogin no/' /etc/ssh/sshd_config && \
-    sed -i 's/#PasswordAuthentication yes/PasswordAuthentication yes/' /etc/ssh/sshd_config && \
-    echo "AllowUsers song" >> /etc/ssh/sshd_config && \
-    ssh-keygen -A
+# =====================================
+# SSH CONFIGURATION
+# =====================================
 
-USER song
-WORKDIR /home/song
-RUN git clone https://github.com/JOKER684n/XVPS
+RUN mkdir -p /var/run/sshd \
+    && ssh-keygen -A \
+    && sed -i 's/^#*PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config \
+    && sed -i 's/^#*PermitRootLogin.*/PermitRootLogin no/' /etc/ssh/sshd_config \
+    && sed -i 's/^#*PubkeyAuthentication.*/PubkeyAuthentication yes/' /etc/ssh/sshd_config \
+    && echo "AllowUsers SONG" >> /etc/ssh/sshd_config \
+    && echo "ClientAliveInterval 60" >> /etc/ssh/sshd_config \
+    && echo "ClientAliveCountMax 3" >> /etc/ssh/sshd_config
 
-USER root
-WORKDIR /home/song/XVPS
-COPY entrypoint.sh /entrypoint.sh
-RUN chmod 755 /entrypoint.sh && npm install --omit=dev
+# =====================================
+# CREATE USER
+# =====================================
 
-EXPOSE 22 3000
-ENTRYPOINT ["bash", "/entrypoint.sh"]
+RUN useradd -m -s /bin/bash SONG \
+    && usermod -aG sudo SONG \
+    && echo "SONG ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/SONG \
+    && chmod 0440 /etc/sudoers.d/SONG
+
+# =====================================
+# WORKSPACE
+# =====================================
+
+RUN mkdir -p /home/SONG/projects \
+    && chown -R SONG:SONG /home/SONG
+
+WORKDIR /home/SONG
+
+# =====================================
+# CLONE PROJECT
+# =====================================
+
+RUN git clone https://github.com/2mrxe2/pro /opt/pro \
+    || echo "Project clone skipped"
+
+# =====================================
+# ENVIRONMENT
+# =====================================
+
+ENV HOME=/home/SONG
+ENV PYTHONUNBUFFERED=1
+
+EXPOSE 22
+
+# =====================================
+# START SSH SERVER
+# =====================================
+
+CMD ["/bin/bash", "-c", "echo \"SONG:${SSH_PASSWORD}\" | chpasswd && exec /usr/sbin/sshd -D -e"]
